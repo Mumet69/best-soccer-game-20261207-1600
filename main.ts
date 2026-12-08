@@ -4,7 +4,7 @@
 // kit's vendor library. Node 22, standard library only. Deterministic:
 // two runs write byte-identical output.
 
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -22,6 +22,7 @@ const DOSSIER_CAPS = {
 
 function copyTreeSorted(sourceDir: string, targetDir: string): void {
   mkdirSync(targetDir, { recursive: true });
+  chmodSync(targetDir, 0o755);
   const entries = readdirSync(sourceDir, { withFileTypes: true }).sort((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
   );
@@ -32,6 +33,7 @@ function copyTreeSorted(sourceDir: string, targetDir: string): void {
       copyTreeSorted(source, target);
     } else if (entry.isFile()) {
       cpSync(source, target);
+      chmodSync(target, 0o644);
     }
     // Anything else (symlinks, sockets) is left out: game/ is plain files only.
   }
@@ -55,9 +57,13 @@ function main(): void {
   }
 
   // Start from a clean output directory so a second run cannot inherit
-  // stale files from a first one.
-  rmSync(OUTPUT_DIR, { recursive: true, force: true });
+  // stale files from a first one. The output directory itself is a
+  // grader-owned mount: never remove, recreate, or chmod it — only clear
+  // its contents.
   mkdirSync(OUTPUT_DIR, { recursive: true });
+  for (const child of readdirSync(OUTPUT_DIR)) {
+    rmSync(join(OUTPUT_DIR, child), { recursive: true, force: true });
+  }
 
   copyTreeSorted(gameDir, join(OUTPUT_DIR, 'game'));
   copyTreeSorted(shotsDir, join(OUTPUT_DIR, 'screenshots'));
@@ -65,6 +71,7 @@ function main(): void {
   const dossier = buildDossier(REPO_ROOT, DOSSIER_CAPS);
   const dossierPath = join(OUTPUT_DIR, 'dossier.json');
   writeFileSync(dossierPath, dossier);
+  chmodSync(dossierPath, 0o644);
   verifyOutput(dossierPath, dossier);
 }
 
